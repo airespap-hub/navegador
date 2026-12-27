@@ -30,11 +30,22 @@ jobs:
               }
           }
           EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/icone.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp"
+              android:viewportWidth="48" android:viewportHeight="48">
+            <path android:fillColor="#0D47A1" android:pathData="M24,0a24,24 0,1 1,-0.1 0z"/>
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+                android:pathData="M24,9a15,15 0,1 1,-0.1 0z M24,9c-10,8 -10,22 0,30 M24,9c10,8 10,22 0,30 M9,24h30"/>
+            <path android:fillColor="#42A5F5" android:pathData="M36,30a6,6 0,1 1,-0.1 0z"/>
+          </vector>
+          EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <application android:label="Navegador Privado" android:allowBackup="false"
-                android:icon="@android:drawable/ic_menu_compass"
+                android:icon="@drawable/icone"
                 android:theme="@android:style/Theme.Material.NoActionBar"
                 android:enableOnBackInvokedCallback="false">
               <activity android:name=".Main" android:exported="true"
@@ -76,13 +87,21 @@ jobs:
                   LinearLayout raiz = new LinearLayout(this);
                   raiz.setOrientation(LinearLayout.VERTICAL);
                   raiz.setFitsSystemWindows(true);
+                  raiz.setBackgroundColor(0xFF0D47A1);
+                  getWindow().setStatusBarColor(0xFF0D47A1);
+                  getWindow().setNavigationBarColor(0xFF0D47A1);
                   endereco = new EditText(this);
                   endereco.setSingleLine(true);
                   endereco.setHint("Pesquisar ou escrever endereço");
                   endereco.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
                   endereco.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
                   endereco.setOnEditorActionListener((v, a, e) -> { ir(); return true; });
-                  raiz.addView(endereco);
+                  enfeitar(endereco, 0xFF1565C0);
+                  endereco.setHintTextColor(0xFFBBDEFB);
+                  endereco.setPadding(dp(16), dp(8), dp(16), dp(8));
+                  LinearLayout.LayoutParams pe = new LinearLayout.LayoutParams(-1, -2);
+                  pe.setMargins(dp(8), dp(6), dp(8), dp(4));
+                  raiz.addView(endereco, pe);
 
                   LinearLayout botoes = new LinearLayout(this);
                   botao(botoes, "<", v -> { if (actual.canGoBack()) actual.goBack(); });
@@ -90,7 +109,6 @@ jobs:
                   botao(botoes, "↻", v -> actual.reload());
                   botao(botoes, "+", v -> novaAba());
                   botao(botoes, "X", v -> fechar(actual));
-                  raiz.addView(botoes);
 
                   HorizontalScrollView rolo = new HorizontalScrollView(this);
                   barra = new LinearLayout(this);
@@ -98,6 +116,8 @@ jobs:
                   raiz.addView(rolo);
                   area = new FrameLayout(this);
                   raiz.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+                  botoes.setPadding(dp(4), dp(4), dp(4), dp(4));
+                  raiz.addView(botoes);
                   setContentView(raiz);
                   novaAba();
               }
@@ -106,11 +126,38 @@ jobs:
                   Button x = new Button(this);
                   x.setText(t);
                   x.setOnClickListener(l);
-                  pai.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
+                  enfeitar(x, 0xFF1E88E5);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(36), 1);
+                  p.setMargins(dp(4), 0, dp(4), 0);
+                  pai.addView(x, p);
+              }
+
+              int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              void enfeitar(TextView t, int cor) {
+                  android.graphics.drawable.GradientDrawable f = new android.graphics.drawable.GradientDrawable();
+                  f.setColor(cor);
+                  f.setCornerRadius(dp(18));
+                  t.setBackground(f);
+                  t.setTextColor(0xFFFFFFFF);
+                  t.setTextSize(14);
+                  t.setTypeface(android.graphics.Typeface.create("casual", android.graphics.Typeface.BOLD));
+                  if (t instanceof Button) {
+                      ((Button) t).setAllCaps(false);
+                      t.setPadding(0, 0, 0, 0);
+                      t.setStateListAnimator(null);
+                  }
               }
 
               void novaAba() {
-                  if (abas.size() == MAX) remover(abas.get(0));
+                  criarAba().loadUrl(INICIO);
+              }
+
+              WebView criarAba() {
+                  // a aba 1 é fixa: sai a mais antiga das outras
+                  if (abas.size() == MAX) remover(abas.get(abas.get(1) == actual ? 2 : 1));
                   WebView w = new WebView(this);
                   WebSettings s = w.getSettings();
                   s.setJavaScriptEnabled(true);
@@ -119,10 +166,31 @@ jobs:
                   s.setSaveFormData(false);
                   s.setBuiltInZoomControls(true);
                   s.setDisplayZoomControls(false);
+                  s.setSupportMultipleWindows(true);
+                  w.setWebChromeClient(new WebChromeClient() {
+                      public boolean onCreateWindow(WebView v, boolean dialogo, boolean gesto, android.os.Message msg) {
+                          if (!gesto) return false;
+                          ((WebView.WebViewTransport) msg.obj).setWebView(criarAba());
+                          msg.sendToTarget();
+                          return true;
+                      }
+                      public void onCloseWindow(WebView v) {
+                          if (abas.indexOf(v) > 0) fechar(v);
+                      }
+                  });
                   w.setWebViewClient(new WebViewClient() {
                       public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                           String p = r.getUrl().getScheme();
-                          return !("http".equals(p) || "https".equals(p));
+                          if (!("http".equals(p) || "https".equals(p))) return true;
+                          String aqui = v.getUrl() == null ? null : Uri.parse(v.getUrl()).getHost();
+                          boolean clique = r.isForMainFrame() && r.hasGesture()
+                              && !(android.os.Build.VERSION.SDK_INT >= 24 && r.isRedirect());
+                          if (abas.indexOf(v) == 0 && clique && aqui != null
+                                  && !aqui.equals(r.getUrl().getHost())) {
+                              criarAba().loadUrl(r.getUrl().toString());
+                              return true;
+                          }
+                          return false;
                       }
                       public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
                           if (v == actual) endereco.setText(url);
@@ -130,8 +198,8 @@ jobs:
                       public void onPageFinished(WebView v, String url) { desenhar(); }
                   });
                   abas.add(w);
-                  w.loadUrl(INICIO);
                   mostrar(w);
+                  return w;
               }
 
               void mostrar(WebView w) {
@@ -147,9 +215,12 @@ jobs:
                   for (int i = 0; i < abas.size(); i++) {
                       WebView w = abas.get(i);
                       Button x = new Button(this);
-                      x.setText((w == actual ? "● " : "") + "Aba " + (i + 1));
+                      x.setText("Aba " + (i + 1));
                       x.setOnClickListener(v -> mostrar(w));
-                      barra.addView(x);
+                      enfeitar(x, w == actual ? 0xFF42A5F5 : 0xFF1565C0);
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(32));
+                      p.setMargins(dp(4), dp(2), dp(4), dp(4));
+                      barra.addView(x, p);
                   }
               }
 
@@ -162,6 +233,7 @@ jobs:
 
               void fechar(WebView w) {
                   int i = abas.indexOf(w);
+                  if (i == 0) return; // aba fixa
                   remover(w);
                   if (abas.isEmpty()) novaAba();
                   else mostrar(abas.get(Math.max(0, i - 1)));
