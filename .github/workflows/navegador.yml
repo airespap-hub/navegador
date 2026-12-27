@@ -36,3 +36,165 @@ jobs:
             <application android:label="Navegador Privado" android:allowBackup="false"
                 android:icon="@android:drawable/ic_menu_compass"
                 android:theme="@android:style/Theme.Material.NoActionBar"
+                android:enableOnBackInvokedCallback="false">
+              <activity android:name=".Main" android:exported="true"
+                  android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/aires/navegador/Main.java <<'EOF'
+          package com.aires.navegador;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.text.InputType;
+          import android.view.View;
+          import android.view.inputmethod.EditorInfo;
+          import android.webkit.*;
+          import android.widget.*;
+          import java.util.ArrayList;
+
+          public class Main extends Activity {
+              static final int MAX = 10;
+              static final String INICIO = "https://duckduckgo.com/";
+              ArrayList<WebView> abas = new ArrayList<>();
+              WebView actual;
+              LinearLayout barra;
+              FrameLayout area;
+              EditText endereco;
+
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  limpar();
+                  LinearLayout raiz = new LinearLayout(this);
+                  raiz.setOrientation(LinearLayout.VERTICAL);
+                  raiz.setFitsSystemWindows(true);
+                  endereco = new EditText(this);
+                  endereco.setSingleLine(true);
+                  endereco.setHint("Pesquisar ou escrever endereço");
+                  endereco.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+                  endereco.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+                  endereco.setOnEditorActionListener((v, a, e) -> { ir(); return true; });
+                  raiz.addView(endereco);
+
+                  LinearLayout botoes = new LinearLayout(this);
+                  botao(botoes, "<", v -> { if (actual.canGoBack()) actual.goBack(); });
+                  botao(botoes, ">", v -> { if (actual.canGoForward()) actual.goForward(); });
+                  botao(botoes, "↻", v -> actual.reload());
+                  botao(botoes, "+", v -> novaAba());
+                  botao(botoes, "X", v -> fechar(actual));
+                  raiz.addView(botoes);
+
+                  HorizontalScrollView rolo = new HorizontalScrollView(this);
+                  barra = new LinearLayout(this);
+                  rolo.addView(barra);
+                  raiz.addView(rolo);
+                  area = new FrameLayout(this);
+                  raiz.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+                  setContentView(raiz);
+                  novaAba();
+              }
+
+              void botao(LinearLayout pai, String t, View.OnClickListener l) {
+                  Button x = new Button(this);
+                  x.setText(t);
+                  x.setOnClickListener(l);
+                  pai.addView(x, new LinearLayout.LayoutParams(0, -2, 1));
+              }
+
+              void novaAba() {
+                  if (abas.size() == MAX) remover(abas.get(0));
+                  WebView w = new WebView(this);
+                  WebSettings s = w.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                  s.setSaveFormData(false);
+                  s.setBuiltInZoomControls(true);
+                  s.setDisplayZoomControls(false);
+                  w.setWebViewClient(new WebViewClient() {
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          String p = r.getUrl().getScheme();
+                          return !("http".equals(p) || "https".equals(p));
+                      }
+                      public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                          if (v == actual) endereco.setText(url);
+                      }
+                      public void onPageFinished(WebView v, String url) { desenhar(); }
+                  });
+                  abas.add(w);
+                  w.loadUrl(INICIO);
+                  mostrar(w);
+              }
+
+              void mostrar(WebView w) {
+                  actual = w;
+                  area.removeAllViews();
+                  area.addView(w);
+                  endereco.setText(w.getUrl());
+                  desenhar();
+              }
+
+              void desenhar() {
+                  barra.removeAllViews();
+                  for (int i = 0; i < abas.size(); i++) {
+                      WebView w = abas.get(i);
+                      Button x = new Button(this);
+                      x.setText((w == actual ? "● " : "") + "Aba " + (i + 1));
+                      x.setOnClickListener(v -> mostrar(w));
+                      barra.addView(x);
+                  }
+              }
+
+              void remover(WebView w) {
+                  abas.remove(w);
+                  area.removeView(w);
+                  w.clearCache(true);
+                  w.destroy();
+              }
+
+              void fechar(WebView w) {
+                  int i = abas.indexOf(w);
+                  remover(w);
+                  if (abas.isEmpty()) novaAba();
+                  else mostrar(abas.get(Math.max(0, i - 1)));
+              }
+
+              void ir() {
+                  String t = endereco.getText().toString().trim();
+                  if (t.isEmpty()) return;
+                  if (!t.startsWith("http://") && !t.startsWith("https://"))
+                      t = t.contains(".") && !t.contains(" ") ? "https://" + t
+                          : INICIO + "?q=" + Uri.encode(t);
+                  actual.loadUrl(t);
+                  actual.requestFocus();
+              }
+
+              void limpar() {
+                  CookieManager.getInstance().removeAllCookies(null);
+                  WebStorage.getInstance().deleteAllData();
+              }
+
+              public void onBackPressed() {
+                  if (actual.canGoBack()) actual.goBack(); else finish();
+              }
+
+              protected void onDestroy() {
+                  for (WebView w : new ArrayList<>(abas)) remover(w);
+                  limpar();
+                  super.onDestroy();
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navegador-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
