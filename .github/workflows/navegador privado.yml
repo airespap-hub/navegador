@@ -1,0 +1,261 @@
+name: Criar APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Escrever o projecto
+        run: |
+          mkdir -p app/src/main/java/com/aires/navegador
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.11.1' }
+          android {
+              namespace 'com.aires.navegador'
+              compileSdk 36
+              defaultConfig {
+                  applicationId 'com.aires.navegador'
+                  minSdk 23
+                  targetSdk 36
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Navegador Privado" android:allowBackup="false"
+                android:icon="@android:drawable/ic_menu_compass"
+                android:theme="@android:style/Theme.Material.NoActionBar"
+                android:enableOnBackInvokedCallback="false">
+              <activity android:name=".Main" android:exported="true"
+                  android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/aires/navegador/Main.java <<'EOF'
+          package com.aires.navegador;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.text.InputType;
+          import android.view.View;
+          import android.view.inputmethod.EditorInfo;
+          import android.webkit.*;
+          import android.widget.*;
+          import java.util.ArrayList;
+
+          public class Main extends Activity {
+              static final int MAX = 10;
+              static final String INICIO = "https://duckduckgo.com/";
+              ArrayList<WebView> abas = new ArrayList<>();
+              WebView actual;
+              LinearLayout barra;
+              FrameLayout area;
+              EditText endereco;
+
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  limpar();
+                  LinearLayout raiz = new LinearLayout(this);
+                  raiz.setOrientation(LinearLayout.VERTICAL);
+                  raiz.setFitsSystemWindows(true);
+                  raiz.setBackgroundColor(0xFF0D47A1);
+                  getWindow().setStatusBarColor(0xFF0D47A1);
+                  getWindow().setNavigationBarColor(0xFF0D47A1);
+                  endereco = new EditText(this);
+                  endereco.setSingleLine(true);
+                  endereco.setHint("Pesquisar ou escrever endereço");
+                  endereco.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+                  endereco.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+                  endereco.setOnEditorActionListener((v, a, e) -> { ir(); return true; });
+                  enfeitar(endereco, 0xFF1565C0);
+                  endereco.setHintTextColor(0xFFBBDEFB);
+                  endereco.setPadding(dp(16), dp(8), dp(16), dp(8));
+                  LinearLayout.LayoutParams pe = new LinearLayout.LayoutParams(-1, -2);
+                  pe.setMargins(dp(8), dp(6), dp(8), dp(4));
+                  raiz.addView(endereco, pe);
+
+                  LinearLayout botoes = new LinearLayout(this);
+                  botao(botoes, "<", v -> { if (actual.canGoBack()) actual.goBack(); });
+                  botao(botoes, ">", v -> { if (actual.canGoForward()) actual.goForward(); });
+                  botao(botoes, "↻", v -> actual.reload());
+                  botao(botoes, "+", v -> novaAba());
+                  botao(botoes, "X", v -> fechar(actual));
+
+                  HorizontalScrollView rolo = new HorizontalScrollView(this);
+                  barra = new LinearLayout(this);
+                  rolo.addView(barra);
+                  raiz.addView(rolo);
+                  area = new FrameLayout(this);
+                  raiz.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
+                  botoes.setPadding(dp(4), dp(4), dp(4), dp(4));
+                  raiz.addView(botoes);
+                  setContentView(raiz);
+                  novaAba();
+              }
+
+              void botao(LinearLayout pai, String t, View.OnClickListener l) {
+                  Button x = new Button(this);
+                  x.setText(t);
+                  x.setOnClickListener(l);
+                  enfeitar(x, 0xFF1E88E5);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(36), 1);
+                  p.setMargins(dp(4), 0, dp(4), 0);
+                  pai.addView(x, p);
+              }
+
+              int dp(int v) {
+                  return Math.round(v * getResources().getDisplayMetrics().density);
+              }
+
+              void enfeitar(TextView t, int cor) {
+                  android.graphics.drawable.GradientDrawable f = new android.graphics.drawable.GradientDrawable();
+                  f.setColor(cor);
+                  f.setCornerRadius(dp(18));
+                  t.setBackground(f);
+                  t.setTextColor(0xFFFFFFFF);
+                  t.setTextSize(14);
+                  t.setTypeface(android.graphics.Typeface.create("casual", android.graphics.Typeface.BOLD));
+                  if (t instanceof Button) {
+                      ((Button) t).setAllCaps(false);
+                      t.setPadding(0, 0, 0, 0);
+                      t.setStateListAnimator(null);
+                  }
+              }
+
+              void novaAba() {
+                  criarAba().loadUrl(INICIO);
+              }
+
+              WebView criarAba() {
+                  // a aba 1 é fixa: sai a mais antiga das outras
+                  if (abas.size() == MAX) remover(abas.get(abas.get(1) == actual ? 2 : 1));
+                  WebView w = new WebView(this);
+                  WebSettings s = w.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                  s.setSaveFormData(false);
+                  s.setBuiltInZoomControls(true);
+                  s.setDisplayZoomControls(false);
+                  s.setSupportMultipleWindows(true);
+                  w.setWebChromeClient(new WebChromeClient() {
+                      public boolean onCreateWindow(WebView v, boolean dialogo, boolean gesto, android.os.Message msg) {
+                          if (!gesto) return false;
+                          ((WebView.WebViewTransport) msg.obj).setWebView(criarAba());
+                          msg.sendToTarget();
+                          return true;
+                      }
+                      public void onCloseWindow(WebView v) {
+                          if (abas.indexOf(v) > 0) fechar(v);
+                      }
+                  });
+                  w.setWebViewClient(new WebViewClient() {
+                      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                          String p = r.getUrl().getScheme();
+                          if (!("http".equals(p) || "https".equals(p))) return true;
+                          String aqui = v.getUrl() == null ? null : Uri.parse(v.getUrl()).getHost();
+                          boolean clique = r.isForMainFrame() && r.hasGesture()
+                              && !(android.os.Build.VERSION.SDK_INT >= 24 && r.isRedirect());
+                          if (abas.indexOf(v) == 0 && clique && aqui != null
+                                  && !aqui.equals(r.getUrl().getHost())) {
+                              criarAba().loadUrl(r.getUrl().toString());
+                              return true;
+                          }
+                          return false;
+                      }
+                      public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                          if (v == actual) endereco.setText(url);
+                      }
+                      public void onPageFinished(WebView v, String url) { desenhar(); }
+                  });
+                  abas.add(w);
+                  mostrar(w);
+                  return w;
+              }
+
+              void mostrar(WebView w) {
+                  actual = w;
+                  area.removeAllViews();
+                  area.addView(w);
+                  endereco.setText(w.getUrl());
+                  desenhar();
+              }
+
+              void desenhar() {
+                  barra.removeAllViews();
+                  for (int i = 0; i < abas.size(); i++) {
+                      WebView w = abas.get(i);
+                      Button x = new Button(this);
+                      x.setText("Aba " + (i + 1));
+                      x.setOnClickListener(v -> mostrar(w));
+                      enfeitar(x, w == actual ? 0xFF42A5F5 : 0xFF1565C0);
+                      LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(72), dp(32));
+                      p.setMargins(dp(4), dp(2), dp(4), dp(4));
+                      barra.addView(x, p);
+                  }
+              }
+
+              void remover(WebView w) {
+                  abas.remove(w);
+                  area.removeView(w);
+                  w.clearCache(true);
+                  w.destroy();
+              }
+
+              void fechar(WebView w) {
+                  int i = abas.indexOf(w);
+                  if (i == 0) return; // aba fixa
+                  remover(w);
+                  if (abas.isEmpty()) novaAba();
+                  else mostrar(abas.get(Math.max(0, i - 1)));
+              }
+
+              void ir() {
+                  String t = endereco.getText().toString().trim();
+                  if (t.isEmpty()) return;
+                  if (!t.startsWith("http://") && !t.startsWith("https://"))
+                      t = t.contains(".") && !t.contains(" ") ? "https://" + t
+                          : INICIO + "?q=" + Uri.encode(t);
+                  actual.loadUrl(t);
+                  actual.requestFocus();
+              }
+
+              void limpar() {
+                  CookieManager.getInstance().removeAllCookies(null);
+                  WebStorage.getInstance().deleteAllData();
+              }
+
+              public void onBackPressed() {
+                  if (actual.canGoBack()) actual.goBack(); else finish();
+              }
+
+              protected void onDestroy() {
+                  for (WebView w : new ArrayList<>(abas)) remover(w);
+                  limpar();
+                  super.onDestroy();
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: navegador-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
