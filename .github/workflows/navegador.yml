@@ -50,7 +50,7 @@ jobs:
                 android:icon="@drawable/icone"
                 android:theme="@android:style/Theme.Material.NoActionBar"
                 android:enableOnBackInvokedCallback="false">
-              <meta-data android:name="com.startapp.sdk.APPLICATION_ID" android:value="211342452"/>
+              <meta-data android:name="com.startapp.sdk.APPLICATION_ID" android:value="211937388"/>
               <meta-data android:name="com.startapp.sdk.RETURN_ADS_ENABLED" android:value="false"/>
               <activity android:name=".Main" android:exported="true"
                   android:windowSoftInputMode="adjustResize"
@@ -92,7 +92,7 @@ jobs:
               EditText endereco;
 
               protected void onCreate(Bundle b) {
-                  com.startapp.sdk.adsbase.StartAppSDK.setTestAdsEnabled(true); // false só para publicar
+                  com.startapp.sdk.adsbase.StartAppSDK.setTestAdsEnabled(false); // anúncios reais
                   super.onCreate(b);
                   com.startapp.sdk.adsbase.StartAppAd.disableSplash();
                   limpar();
