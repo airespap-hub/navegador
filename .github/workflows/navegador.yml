@@ -11,6 +11,7 @@ jobs:
       - name: Escrever o projecto
         run: |
           mkdir -p app/src/main/java/com/aires/navegador
+          echo "android.useAndroidX=true" > gradle.properties
           cat > settings.gradle <<'EOF'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -29,6 +30,7 @@ jobs:
                   versionName '1.0'
               }
           }
+          dependencies { implementation 'com.startapp:inapp-sdk:5.+' }
           EOF
           mkdir -p app/src/main/res/drawable
           cat > app/src/main/res/drawable/icone.xml <<'EOF'
@@ -48,6 +50,8 @@ jobs:
                 android:icon="@drawable/icone"
                 android:theme="@android:style/Theme.Material.NoActionBar"
                 android:enableOnBackInvokedCallback="false">
+              <meta-data android:name="com.startapp.sdk.APPLICATION_ID" android:value="211342452"/>
+              <meta-data android:name="com.startapp.sdk.RETURN_ADS_ENABLED" android:value="false"/>
               <activity android:name=".Main" android:exported="true"
                   android:windowSoftInputMode="adjustResize"
                   android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode">
@@ -71,18 +75,26 @@ jobs:
           import android.webkit.*;
           import android.widget.*;
           import java.util.ArrayList;
+          import java.util.Random;
+          import android.content.Context;
+          import android.graphics.*;
+          import android.os.SystemClock;
+          import android.view.MotionEvent;
 
           public class Main extends Activity {
               static final int MAX = 10;
               static final String INICIO = "https://duckduckgo.com/";
               ArrayList<WebView> abas = new ArrayList<>();
               WebView actual;
+              int abertas;
               LinearLayout barra;
               FrameLayout area;
               EditText endereco;
 
               protected void onCreate(Bundle b) {
+                  com.startapp.sdk.adsbase.StartAppSDK.setTestAdsEnabled(true); // false só para publicar
                   super.onCreate(b);
+                  com.startapp.sdk.adsbase.StartAppAd.disableSplash();
                   limpar();
                   LinearLayout raiz = new LinearLayout(this);
                   raiz.setOrientation(LinearLayout.VERTICAL);
@@ -99,6 +111,7 @@ jobs:
                   enfeitar(endereco, 0xFF1565C0);
                   endereco.setHintTextColor(0xFFBBDEFB);
                   endereco.setPadding(dp(16), dp(8), dp(16), dp(8));
+                  raiz.addView(new com.startapp.sdk.ads.banner.Banner(this), new LinearLayout.LayoutParams(-1, -2));
                   LinearLayout.LayoutParams pe = new LinearLayout.LayoutParams(-1, -2);
                   pe.setMargins(dp(8), dp(6), dp(8), dp(4));
                   raiz.addView(endereco, pe);
@@ -107,8 +120,12 @@ jobs:
                   botao(botoes, "<", v -> { if (actual.canGoBack()) actual.goBack(); });
                   botao(botoes, ">", v -> { if (actual.canGoForward()) actual.goForward(); });
                   botao(botoes, "↻", v -> actual.reload());
-                  botao(botoes, "+", v -> novaAba());
+                  botao(botoes, "+", v -> {
+                      novaAba();
+                      if (++abertas % 5 == 0) com.startapp.sdk.adsbase.StartAppAd.showAd(this);
+                  });
                   botao(botoes, "X", v -> fechar(actual));
+                  botao(botoes, "Jogo", v -> abrirJogo());
 
                   HorizontalScrollView rolo = new HorizontalScrollView(this);
                   barra = new LinearLayout(this);
@@ -118,6 +135,9 @@ jobs:
                   raiz.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
                   botoes.setPadding(dp(4), dp(4), dp(4), dp(4));
                   raiz.addView(botoes);
+                  LinearLayout.LayoutParams segundo = new LinearLayout.LayoutParams(-1, -2);
+                  segundo.topMargin = dp(8);
+                  raiz.addView(new com.startapp.sdk.ads.banner.Banner(this), segundo);
                   setContentView(raiz);
                   novaAba();
               }
@@ -148,6 +168,113 @@ jobs:
                       ((Button) t).setAllCaps(false);
                       t.setPadding(0, 0, 0, 0);
                       t.setStateListAnimator(null);
+                  }
+              }
+
+              void abrirJogo() {
+                  android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+                  Jogo jogo = new Jogo(this);
+                  jogo.setBackgroundColor(0xFF0D47A1);
+                  jogo.setFitsSystemWindows(true);
+                  d.setContentView(jogo);
+                  d.setOnDismissListener(x -> com.startapp.sdk.adsbase.StartAppAd.showAd(this));
+                  d.show();
+              }
+
+              class Balao { float x, y, r, v; int cor; boolean bomba; }
+
+              class Jogo extends View {
+                  final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                  final Random sorte = new Random();
+                  final ArrayList<Balao> baloes = new ArrayList<>();
+                  final int[] cores = {0xFFEF5350, 0xFFFFCA28, 0xFF66BB6A, 0xFFAB47BC, 0xFFFF7043};
+                  int nivel = 1, pontos, vidas;
+                  float tempo;
+                  long antes, proximo;
+                  boolean aJogar = false;
+                  String aviso = "Toca para começar";
+
+                  Jogo(Context c) { super(c); }
+
+                  int meta() { return 6 + nivel * 2; }
+
+                  void comecar() {
+                      pontos = 0; vidas = 3; tempo = 30;
+                      baloes.clear();
+                      antes = SystemClock.uptimeMillis();
+                      proximo = antes;
+                      aJogar = true;
+                      invalidate();
+                  }
+
+                  void acabar(boolean ganhou) {
+                      aJogar = false;
+                      baloes.clear();
+                      if (!ganhou) aviso = "Perdeste! Toca para repetir";
+                      else if (nivel == 10) { aviso = "Venceste os 10 níveis!"; nivel = 1; }
+                      else { nivel++; aviso = "Muito bem! Toca para o nível " + nivel; }
+                      // anúncio só entre níveis, nunca durante a jogada
+                      if (ganhou) com.startapp.sdk.adsbase.StartAppAd.showAd(Main.this);
+                  }
+
+                  void texto(Canvas c, String t, float x, float y, float tam) {
+                      p.setColor(Color.WHITE);
+                      p.setTextSize(tam);
+                      p.setTextAlign(Paint.Align.CENTER);
+                      c.drawText(t, x, y, p);
+                  }
+
+                  protected void onDraw(Canvas c) {
+                      float w = getWidth(), h = getHeight(), u = w / 100;
+                      if (!aJogar) {
+                          texto(c, "Estoura Balões", w / 2, h * .35f, u * 10);
+                          texto(c, aviso, w / 2, h * .5f, u * 5);
+                          return;
+                      }
+                      long agora = SystemClock.uptimeMillis();
+                      float dt = Math.min(agora - antes, 50) / 1000f;
+                      antes = agora;
+                      tempo -= dt;
+                      if (agora >= proximo) {
+                          Balao n = new Balao();
+                          n.r = u * (10 - nivel * .4f);
+                          n.x = n.r + sorte.nextFloat() * (w - 2 * n.r);
+                          n.y = h + n.r;
+                          n.v = h * (.16f + nivel * .025f);
+                          n.bomba = nivel >= 4 && sorte.nextInt(100) < nivel * 3;
+                          n.cor = n.bomba ? Color.BLACK : cores[sorte.nextInt(cores.length)];
+                          baloes.add(n);
+                          proximo = agora + 750 - nivel * 40;
+                      }
+                      for (int i = baloes.size() - 1; i >= 0; i--) {
+                          Balao b = baloes.get(i);
+                          b.y -= b.v * dt;
+                          p.setColor(b.cor);
+                          c.drawCircle(b.x, b.y, b.r, p);
+                          if (b.bomba) texto(c, "X", b.x, b.y + b.r / 3, b.r);
+                          if (b.y < -b.r) baloes.remove(i);
+                      }
+                      texto(c, "Nível " + nivel + "   " + pontos + "/" + meta()
+                          + "   Vidas " + vidas + "   " + (int) Math.ceil(tempo) + "s", w / 2, u * 8, u * 4.5f);
+                      if (tempo <= 0) acabar(false);
+                      invalidate();
+                  }
+
+                  public boolean onTouchEvent(MotionEvent e) {
+                      int a = e.getActionMasked();
+                      if (a != MotionEvent.ACTION_DOWN && a != MotionEvent.ACTION_POINTER_DOWN) return true;
+                      if (!aJogar) { comecar(); return true; }
+                      float x = e.getX(e.getActionIndex()), y = e.getY(e.getActionIndex());
+                      for (int i = baloes.size() - 1; i >= 0; i--) {
+                          Balao b = baloes.get(i);
+                          if (Math.hypot(x - b.x, y - b.y) > b.r * 1.15f) continue;
+                          baloes.remove(i);
+                          if (b.bomba) { if (--vidas == 0) acabar(false); }
+                          else if (++pontos >= meta()) acabar(true);
+                          break;
+                      }
+                      invalidate();
+                      return true;
                   }
               }
 
